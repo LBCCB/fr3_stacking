@@ -1,0 +1,96 @@
+﻿<mujoco model="fr3_stacking_scene">
+  <!-- 引入 FR3 + 夹爪本体 -->
+  <include file="fr3_with_hand.xml"/>
+
+  <!-- 仿真选项:让画面更舒服 -->
+  <statistic center="0.4 0 0.2" extent="1.5" meansize="0.05"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="135" elevation="-20" offwidth="1280" offheight="720"/>
+  </visual>
+
+  <asset>
+    <!-- 天空盒纹理 -->
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0"
+             width="512" height="3072"/>
+    <!-- 地板纹理(棋盘格,方便看深度) -->
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge"
+             rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8"
+             width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true"
+              texrepeat="5 5" reflectance="0.2"/>
+    <!-- 桌面材质 -->
+    <material name="table_mat" rgba="0.85 0.82 0.78 1" reflectance="0.1"/>
+    <!-- 积木材质 -->
+    <material name="block_red"   rgba="0.85 0.2 0.2 1"/>
+    <material name="block_green" rgba="0.2 0.7 0.3 1"/>
+    <material name="block_blue"  rgba="0.2 0.4 0.85 1"/>
+  </asset>
+
+  <worldbody>
+    <!-- 光源 -->
+    <light pos="0 0 2" dir="0 0 -1" directional="true" diffuse="0.4 0.4 0.4"/>
+    <light pos="0.5 0.5 1.5" dir="-0.3 -0.3 -1" diffuse="0.5 0.5 0.5"/>
+
+    <!-- 地板 -->
+    <geom name="floor" type="plane" size="0 0 0.05" material="groundplane"
+          pos="0 0 -0.4" contype="1" conaffinity="1"/>
+
+    <!-- 桌面:静态 geom,不可移动 -->
+    <body name="table" pos="0.5 0 -0.01">
+      <geom name="table_top" type="box" size="0.6 0.4 0.01" material="table_mat"
+            friction="1.0 0.05 0.001" contype="1" conaffinity="1"/>
+    </body>
+
+    <!-- ====== 3 块积木 ====== -->
+    <!-- 每块积木都是一个独立 body + freejoint,这样可以被夹爪抓取移动 -->
+
+    <body name="block_1" pos="0.45 -0.2 0.025">
+      <freejoint name="block_1_free"/>
+      <inertial pos="0 0 0" mass="0.05"
+                diaginertia="2.083e-5 2.083e-5 2.083e-5"/>
+      <geom name="block_1_geom" type="box" size="0.025 0.025 0.025"
+            material="block_red"
+            friction="1.0 0.05 0.001"
+            condim="4" solref="0.005 1" solimp="0.95 0.99 0.001"
+            contype="1" conaffinity="1"/>
+    </body>
+
+    <body name="block_2" pos="0.45 0.0 0.025">
+      <freejoint name="block_2_free"/>
+      <inertial pos="0 0 0" mass="0.05"
+                diaginertia="2.083e-5 2.083e-5 2.083e-5"/>
+      <geom name="block_2_geom" type="box" size="0.025 0.025 0.025"
+            material="block_green"
+            friction="1.0 0.05 0.001"
+            condim="4" solref="0.005 1" solimp="0.95 0.99 0.001"
+            contype="1" conaffinity="1"/>
+    </body>
+
+    <body name="block_3" pos="0.45 0.2 0.025">
+      <freejoint name="block_3_free"/>
+      <inertial pos="0 0 0" mass="0.05"
+                diaginertia="2.083e-5 2.083e-5 2.083e-5"/>
+      <geom name="block_3_geom" type="box" size="0.025 0.025 0.025"
+            material="block_blue"
+            friction="1.0 0.05 0.001"
+            condim="4" solref="0.005 1" solimp="0.95 0.99 0.001"
+            contype="1" conaffinity="1"/>
+    </body>
+
+    <!-- 目标塔位置的可视化标记(透明小方块,纯参考) -->
+    <body name="target_marker" pos="0.55 0 0.025" mocap="true">
+      <geom type="box" size="0.026 0.026 0.001" rgba="1 1 0 0.3"
+            contype="0" conaffinity="0"/>
+    </body>
+
+  </worldbody>
+
+  <equality>
+    <weld name="hand_block_1_weld" body1="hand" body2="block_1" active="false"/>
+    <weld name="hand_block_2_weld" body1="hand" body2="block_2" active="false"/>
+    <weld name="hand_block_3_weld" body1="hand" body2="block_3" active="false"/>
+  </equality>
+</mujoco>

@@ -1,0 +1,41 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# ===== 虚拟环境 (各人自己的, 不入 git) =====
+venv/
+.venv/
+env/
+ENV/
+
+# ===== IDE / 编辑器 =====
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 最终任务实验产出 =====
+# 只忽略仓库根目录的最终结果; M*/results 是模块审核材料, 允许入 git
+/results/*
+!/results/.gitkeep
+/experiments/results/*
+
+# ===== Jupyter =====
+.ipynb_checkpoints/
+*.ipynb_meta
+
+# ===== 临时 / 日志 =====
+tmp/
+scratch/
+*.log
+*.mjcf.bak

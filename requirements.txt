@@ -1,0 +1,19 @@
+# FR3 Stacking 项目依赖
+# 安装: pip install -r requirements.txt
+
+# ===== 核心 =====
+mujoco>=3.0.0           # 仿真引擎 + viewer (官方 Python binding)
+numpy>=1.24             # 数值计算
+scipy>=1.10             # IK 数值方法 (M2) / 插值 (M3)
+
+# ===== 可视化 / 数据 =====
+matplotlib>=3.7         # 出图 (M3 速度曲线, M4 误差曲线等)
+pandas>=2.0           # Logger 导出 dataframe
+
+# ===== 测试 =====
+pytest>=8.0             # 运行 M*/tests 下的 pytest 测试
+
+# ===== 可选 (取消注释来启用) =====
+# sympy>=1.12           # M1 加分项: 符号推导雅可比
+# pinocchio>=2.7        # M1/M2 加分项: 与开源库对比
+# tqdm>=4.65            # 长时间实验进度条

@@ -1,0 +1,227 @@
+> **公式如何正常显示**
+>
+> - **推荐**：Typora、Obsidian、GitHub 网页、或 VS Code 安装扩展 **Markdown Math** 后预览。
+> - 行内公式用 `$...$`，独立公式用 `$$...$$`（本文件已统一）。
+> - 范数请写 `$\|x\|$`，不要单独使用 Unicode 符号 `‖`。
+> - 关节下标请写 `$q_5$`，不要用 Unicode 下标 `q₅`。
+> - 正文里的参数名用反引号 `` `max_iters` ``，不要在普通文字里写 `max\_iters`。
+
+---
+
+# M2 · 雅可比矩阵求逆法（Jacobian Inverse / 伪逆迭代）数学推导
+
+本文按常见教材与网络专栏（如「**2.1 雅可比矩阵求逆法**」一类推导：**微分关系 → 欧拉离散 → 迭代 → 冗余伪逆 → 拉格朗日极小范数**）组织，并与本仓库 **`M2/ik.py`**、**`M2/kinematics.py`** 的实现对应说明。
+
+---
+
+## 1. 问题与记号
+
+Franka Research 3 为 7 关节机械臂，记
+
+$$
+q \in \mathbb{R}^{7}
+$$
+
+为关节角向量。末端位姿可用齐次矩阵 $T(q) \in \mathrm{SE}(3)$ 描述；**逆运动学**是给定目标位姿，求 $q$ 使末端到达目标。方程对 $q$ **非线性**，常用**数值迭代**。
+
+**任务空间**（专栏中常记为 $x$）：可以是末端位置 $p \in \mathbb{R}^{3}$，也可以是位姿（本仓库为 **6 维**几何误差向量，见第 6 节与代码对应）。
+
+---
+
+## 2. 微分运动学：雅可比矩阵
+
+末端任务空间速度与关节速度之间，由**雅可比矩阵**联系：
+
+$$
+\dot{x} = J(q) \, \dot{q}.
+$$
+
+若 $J$ 为方阵且**可逆**（非冗余、满秩），则
+
+$$
+\dot{q} = J(q)^{-1} \, \dot{x}.
+$$
+
+**物理含义**： $J$ 把关节速度映射到任务空间速度；**逆**（或广义逆）把任务空间「速度指令」映射回关节速度。
+
+---
+
+## 3. 数值积分：由速度到关节角（欧拉法）
+
+将关节速度对时间积分得到关节角。用**显式欧拉**、离散时间步长 $\Delta t$，有
+
+$$
+q(t_{k+1}) = q(t_k) + \dot{q}(t_k) \, \Delta t.
+$$
+
+把上节的 $\dot{q} = J^{-1} \dot{x}$ 代入，形式上有
+
+$$
+q(t_{k+1}) = q(t_k) + J\bigl(q(t_k)\bigr)^{-1} \, \dot{x}(t_k) \, \Delta t.
+$$
+
+在数值 IK 中，常把「**一小段任务空间位移**」记为 $\Delta x \approx \dot{x} \, \Delta t$，把关节角**增量**记为 $\Delta \theta$（与 $\Delta q$ 同义），则一步可写为
+
+$$
+\Delta \theta \approx J^{-1} \, \Delta x,
+\qquad
+\theta_{k+1} = \theta_k + \Delta \theta.
+$$
+
+---
+
+## 4. 迭代形式与步长 $\alpha$
+
+为提高收敛与数值稳定性，专栏中常引入**步长系数** $\alpha \in (0,1]$（也可理解为阻尼），写为
+
+$$
+\Delta \theta = \alpha \, J^{-1} \, \Delta x,
+$$
+
+再迭代
+
+$$
+\theta_{k+1} = \theta_k + \Delta \theta
+$$
+
+直至任务空间误差 $\Delta x$（或误差的范数）小于给定阈值。**闭环框图**对应的逻辑为：
+
+1. 正运动学：由当前 $\theta$ 得当前末端 $x$；
+2. 误差： $\Delta x = x_d - x$；
+3. 由当前 $\theta$ 算 $J(\theta)$，得 $\Delta \theta = \alpha \, J^{-1} \Delta x$（冗余时用 $J^\dagger$，见下节）；
+4. $\theta \leftarrow \theta + \Delta \theta$，返回步骤 1。
+
+这与专栏中「**$dq = J^{-1} dx$，$q_d = q_c + dq$**」的反馈结构一致（此处 $J^{-1}$ 在冗余情形下应理解为 **伪逆**）。
+
+---
+
+## 5. 冗余机械臂：用 Moore–Penrose 伪逆代替 $J^{-1}$
+
+当关节数 $n$ **大于**任务维数 $m$（如 FR3： $n=7$，末端 6 维位姿约束时 $m=6$），$J \in \mathbb{R}^{m \times n}$ **不是方阵**，不存在普通逆矩阵，应使用 **Moore–Penrose 伪逆** $J^\dagger$（或记 $J^{\dagger}$）。
+
+在 $J$ **行满秩**（ $\mathrm{rank}(J)=m$）时，**右伪逆**为
+
+$$
+J^\dagger = J^{\top} \left( J J^{\top} \right)^{-1} \in \mathbb{R}^{n \times m}.
+$$
+
+迭代一步写为
+
+$$
+\Delta \theta = \alpha \, J^\dagger \, \Delta x
+= \alpha \, J^{\top} \left( J J^{\top} \right)^{-1} \Delta x.
+$$
+
+**含义**：在无穷多组满足「一阶上 $J\Delta\theta=\Delta x$」的 $\Delta\theta$ 中，伪逆给出 **欧氏范数最小** 的那一组（见下节拉格朗日推导）。
+
+---
+
+## 6. 拉格朗日乘子法：极小化 $\| \dot{q} \|^2$ 且满足 $\dot{x} = J\dot{q}$
+
+专栏中常用如下**约束优化**解释伪逆解：
+
+$$
+\min_{\dot{q}} \; \| \dot{q} \|^2
+\quad \text{s.t.} \quad
+\dot{x} = J \dot{q}.
+$$
+
+构造拉格朗日（乘子向量记为 $\lambda$，与任务维数同维）
+
+$$
+\mathcal{L}(\dot{q}, \lambda)
+=
+\frac{1}{2} \, \dot{q}^{\top} \dot{q}
++ \lambda^{\top} \bigl( \dot{x} - J \dot{q} \bigr).
+$$
+
+对 $\dot{q}$、$\lambda$ 求驻点，令偏导为零：
+
+$$
+\frac{\partial \mathcal{L}}{\partial \dot{q}} = \dot{q}^{\top} - \lambda^{\top} J = 0
+\quad \Rightarrow \quad
+\dot{q} = J^{\top} \lambda,
+$$
+
+$$
+\frac{\partial \mathcal{L}}{\partial \lambda} = \dot{x} - J \dot{q} = 0.
+$$
+
+将 $\dot{q} = J^{\top} \lambda$ 代入约束 $\dot{x} = J\dot{q}$：
+
+$$
+\dot{x} = J J^{\top} \lambda
+\quad \Rightarrow \quad
+\lambda = \left( J J^{\top} \right)^{-1} \dot{x},
+$$
+
+代回得
+
+$$
+\dot{q} = J^{\top} \left( J J^{\top} \right)^{-1} \dot{x}
+= J^\dagger \, \dot{x}.
+$$
+
+这与第 5 节给出的 $J^\dagger$ 一致，说明：**伪逆给出的关节速度，是在满足 $\dot{x}=J\dot{q}$ 的前提下 $\| \dot{q} \|$ 最小的解**。
+
+离散 IK 中仍写
+
+$$
+\Delta \theta = \alpha \, J^\dagger \, \Delta x.
+$$
+
+---
+
+## 7. 零空间与梯度投影（专栏扩展，仓库已提供实现）
+
+对任意 $\dot{q}_0 \in \mathbb{R}^{n}$，有
+
+$$
+J \bigl( I - J^\dagger J \bigr) \, \dot{q}_0 = 0.
+$$
+
+即 **$(I - J^\dagger J)$** 投影到 $J$ 的**零空间**：沿该方向的一阶末端任务速度为零，可在不改变主任务的前提下做**次要目标**（如避关节限位）。本仓库在 `M2/null_space.py` 中实现了 $(I-J^{\dagger}J)\,z$ 零空间项；主任务仍用 `ik_pinv_step` / `ik_dls_step` + `inverse_kinematics`。
+
+---
+
+## 8. 与本仓库 `M2` 实现的对应关系
+
+| 专栏记号 / 步骤 | 本仓库实现 |
+|-----------------|------------|
+| 任务误差 $\Delta x = x_d - x$ | 位置部分： $p_d - p(q)$；**6 维位姿**：使用 `M5.utils.pose_error(T_cur, T_des)` 计算几何位姿误差，与几何雅可比约定一致 |
+| $\dot{x}=J\dot{q}$，离散一步 $J\Delta\theta \approx \Delta x$ | `jacobian(q)` 得 $J$，用 `lstsq(J, e)` 求 $\Delta q$ 使 $J\Delta q \approx e$（ $e$ 即当前误差向量） |
+| $J^\dagger = J^\top(JJ^\top)^{-1}$ | `lstsq` 在相容、行满秩时等价于 $\Delta q = J^\dagger e$；接近奇异时由 `rcond` 截断奇异值，**数值上**优于手写显式求逆 |
+| $\Delta\theta = \alpha J^\dagger \Delta x$ | `return q + step_scale * dq`，`step_scale` 即 $\alpha$ |
+| 迭代直至误差足够小 | `inverse_kinematics` 中 `for` 循环 + `tol` |
+
+**说明**：专栏从 **$\dot{q}=J^{-1}\dot{x}$ + 欧拉积分** 写起；实现中常把 **$\Delta x$ 直接取为当前位姿误差**、用 **$\alpha$** 吸收步长，写成 **$q \leftarrow q + \alpha J^\dagger e$**，与框图「**当前 $q$ → 正运动学 → 算误差 → 伪逆一步 → 更新 $q$**」**等价**，只是不显式出现 $\Delta t$ 与 $\dot{x}$。
+
+---
+
+## 9. 奇异与后续方法（简述）
+
+$J$ 接近**秩亏**时，$(J J^{\top})^{-1}$ 放大数值误差，伪逆步不稳定。课程中常用 **阻尼最小二乘（DLS）** 用 $(J J^{\top} + \lambda^2 I)^{-1}$ 代替 $(J J^{\top})^{-1}$。在本仓库中，DLS 已实现（见 `M2/ik.py` 中的 `ik_dls_step` 与 `inverse_kinematics(method='dls')` 实现），可与伪逆方法并列使用。
+
+---
+
+## 10. 符号与代码简表
+
+| 符号 | 含义 | 代码 |
+|------|------|------|
+| $q$ / $\theta$ | 关节角 | `q` |
+| $\Delta x$ / $e$ | 任务空间误差向量 | `M5.utils.pose_error` 或位置差 |
+| $J$ | 雅可比 | `jacobian(q)` |
+| $J^\dagger$ | 伪逆作用在误差上 | `numpy.linalg.lstsq(J, e)` |
+| $\alpha$ | 步长 | `step_scale` |
+| 收敛阈值 | $\| e \| < \varepsilon$ | `tol` |
+
+---
+
+## 11. 参考文献
+
+- Siciliano et al., *Robotics: Modelling, Planning and Control* — 微分运动学、数值 IK。
+- 知乎专栏等「雅可比矩阵求逆 / 伪逆迭代」通俗推导（**2.1 节**常见结构：本文第 2–7 节与之对齐）。
+
+---
+
+*与仓库 `M2` 的 `M2/ik.py` 实现同步维护（文档与代码应一并更新以保持一致）。*

@@ -1,0 +1,137 @@
+================================================================================
+  M3 轨迹规划模块 —— 完整说明文档
+  负责人: M3  |  分支: import/m3  |  状态: 基本目标全部完成，加分项 2/3
+================================================================================
+
+一、M3 是干什么的？
+--------------------------------------------------------------------------------
+  M3 负责轨迹规划 (Trajectory Planning)。
+
+  通俗理解：M1 正运动学告诉我们"机械臂末端在哪儿"，M2 逆运动学告诉我们
+  "要到达目标需要哪些关节角"。但这两者只回答了"起点和终点"，没有回答
+  "怎么从起点走到终点"——这就是轨迹规划的工作。
+
+  M3 给机械臂的每一时刻都提前算好：位置 (q) / 速度 (dq) / 加速度 (ddq)，
+  形成一条完整的时间曲线，下游的控制器 (M4) 直接按这个曲线执行。
+
+  核心功能：
+  - 关节空间轨迹：五次多项式 / LSPB 梯形速度 / B样条(加分项)
+  - 笛卡尔空间轨迹：位置直线插值 + 姿态 SLERP
+  - 多段轨迹拼接：ConcatenatedTrajectory
+  - 堆积木专用：三段式策略 plan_stacking_cartesian_trajectory
+
+
+二、怎么用？（接口速查）
+--------------------------------------------------------------------------------
+  # 导入
+  from M3.trajectory import (
+      plan_joint_trajectory,        # 关节空间规划
+      plan_cartesian_trajectory,     # 笛卡尔空间规划
+      plan_stacking_cartesian_trajectory,  # 堆积木专用
+      concatenate,                   # 多段拼接
+  )
+
+  # 1. 关节空间 - 五次多项式（最常用，平滑无冲击）
+  traj = plan_joint_trajectory(q_start, q_end, duration=2.0, method="quintic")
+  state = traj(1.0)  # 查询 t=1.0s 时的状态
+  # -> {"q": (7,), "dq": (7,), "ddq": (7,)}
+
+  # 2. 关节空间 - LSPB 梯形速度（简单快速）
+  traj = plan_joint_trajectory(q_start, q_end, duration=2.0, method="lspb")
+
+  # 3. 关节空间 - B样条（加分项，支持中间路径点）
+  traj = plan_joint_trajectory(q_start, q_end, duration=2.0, method="bspline",
+                               waypoints=[q_start, q_mid, q_end],
+                               waypoint_times=[0, 1.0, 2.0])
+
+  # 4. 笛卡尔空间 - 直线 + SLERP（堆积木核心！保证末端走直线）
+  traj = plan_cartesian_trajectory(pose_start, pose_end, duration=2.0)
+  state = traj(1.0)  # -> {"pose": (4,4), "twist": (6,), "acc": (6,)}
+
+  # 5. 堆积木专用三段式（抬起25% -> 平移50% -> 下落25%）
+  traj = plan_stacking_cartesian_trajectory(pose_grasp, pose_place, total_duration=3.0)
+
+  # 6. 多段拼接
+  traj = concatenate([traj1, traj2, traj3])
+
+  统一接口：所有 traj 都是 callable 对象，traj(t) 返回字典，t 自动 clamp 到 [0, duration]。
+
+
+三、文件结构
+--------------------------------------------------------------------------------
+  M3/
+  ├── __init__.py                       # 导出全部公共 API
+  ├── trajectory.py                     # 核心模块（6个Trajectory类 + 3个plan函数）
+  ├── docs/
+  │   └── 说明.md                       # 旧的文档说明
+  ├── results/
+  │   ├── test.png                      # 3D轨迹对比图
+  │   ├── 笛卡尔直线.png                 # 同上（中文标注版）
+  │   ├── velocity_profiles.png         # 速度时域曲线（新增）
+  │   └── acceleration_profiles.png     # 加速度时域曲线（新增）
+  └── tests/
+      ├── test_trajectory_real.py       # 3D轨迹对比实验脚本
+      └── test_velocity_profiles.py    # 速度/加速度曲线生成脚本（新增）
+
+
+四、图片说明
+--------------------------------------------------------------------------------
+  test.png / 笛卡尔直线.png
+    - 3D 轨迹对比：关节空间 vs 笛卡尔空间
+    - 绿色实线 = 笛卡尔空间规划（末端走完美直线）
+    - 红色虚线 = 关节空间规划（末端甩出弧线）
+    - 证明了：关节角->空间位置的数学变换是非线性的，关节空间里
+      平滑的曲线经过正运动学后会在空间中产生偏移。
+    - 结论：堆积木必须用笛卡尔直线规划，否则放不准（< 5mm）。
+
+  velocity_profiles.png
+    - 四种方法的速度时域曲线 dq(t) 对比
+    - 左上：五次多项式（平滑钟形速度）
+    - 右上：LSPB（梯形速度：加速->匀速->减速）
+    - 左中：B样条（通过中间点时的速度变化）
+    - 左下：笛卡尔线速度幅值
+    - 右下：Joint 1 速度四种方法叠加对比
+
+  acceleration_profiles.png
+    - 四种方法的加速度时域曲线 ddq(t) 对比
+    - LSPB 的加速度有明显阶梯状跳变（不连续），其他三种连续
+    - 加速度连续 = 运动更平滑 = 更少振动 = 堆叠精度更高
+
+
+五、完成情况自检
+--------------------------------------------------------------------------------
+  基本目标（对照 FR3_sim_plan_final）：
+  [x] 关节空间五次多项式插值
+  [x] 关节空间梯形速度规划 (LSPB)
+  [x] 笛卡尔空间位置直线 + 姿态 SLERP
+  [x] 速度、加速度曲线可视化
+  [x] 三段速度策略（堆积木专用）
+  [x] 关节 vs 笛卡尔对比实验
+  [x] 接口规范（__init__.py 导出，v2 目录结构）
+
+  加分项：
+  [x] B样条轨迹 —— BSplineJointTrajectory，支持中间路径点，阶数可调
+  [x] 加加速度(Jerk)优化 —— 五次多项式天然 min-jerk；B样条 k=5 为多路径点推广
+  [ ] 在线避障 —— 未做，原因见下方
+
+
+六、在线避障为什么没做？
+--------------------------------------------------------------------------------
+  在线避障需要在笛卡尔路径中实时插入中间绕行点来避开已堆叠的积木。
+  这需要：
+  1. M5 仿真环境 (MuJoCo) 提供积木实时位置
+  2. 在仿真闭环中做碰撞检测
+  3. 根据障碍物位置动态调整轨迹
+
+  纯运动学层（M3 自身）没有这些信息，所以无法独立完成。这个加分项需要
+  等 M5 和 M6 集成阶段再考虑。
+
+
+七、GitHub 提交记录
+--------------------------------------------------------------------------------
+  be7b181 feat(M3): add velocity/accel visualization + B-spline trajectory (bonus)
+  94e264c refactor(M3): 按 v2 目录结构整理 M3 轨迹规划模块
+  c039452 fix(M3): 修复 package 导入路径、添加 docstring、规范化代码
+
+  分支: import/m3
+  GitHub: https://github.com/LBCCB/fr3_stacking/tree/import/m3/M3
